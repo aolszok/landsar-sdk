@@ -90,6 +90,57 @@ public interface ContainmentMap extends Serializable {
 	 */
 	public BoundingBox calculateCellForIndices(int latIndex, int lonIndex);
 	
+	// =====================================================================================
+	// Grid geometry shared by all ContainmentMap implementations.
+	// The grid splits the bounding box into numLat x numLon cells of EQUAL DEGREE steps;
+	// cellProbs[0][0] is the north-west cell (row index grows to the south, column index to the east).
+	// =====================================================================================
+
+	/**
+	 * @return north-south size of one cell of a numLat-row grid over bbox, in km
+	 */
+	public static double nsCellExtentKm(BoundingBox bbox, int numLat) {
+		return (bbox.getNorthLatDeg() - bbox.getSouthLatDeg()) * DEG_2_KM / numLat;
+	}
+
+	/**
+	 * @return east-west size of one cell of a numLon-column grid over bbox, in km (at the middle latitude of bbox)
+	 */
+	public static double ewCellExtentKm(BoundingBox bbox, int numLon) {
+		double midLatDeg = (bbox.getNorthLatDeg() + bbox.getSouthLatDeg()) / 2;
+		return Math.cos(Math.toRadians(midLatDeg)) * (bbox.getEastLonDeg() - bbox.getWestLonDeg()) * DEG_2_KM / numLon;
+	}
+
+	/**
+	 * @return row of the cell containing latDeg (0 = northern-most row), clamped to [0, numLat - 1]
+	 */
+	public static int latIndexFor(BoundingBox bbox, int numLat, double latDeg) {
+		int i = (int) (((bbox.getNorthLatDeg() - latDeg) / (bbox.getNorthLatDeg() - bbox.getSouthLatDeg())) * numLat);
+		return Math.min(Math.max(i, 0), numLat - 1);
+	}
+
+	/**
+	 * @return column of the cell containing lonDeg (0 = western-most column), clamped to [0, numLon - 1]
+	 */
+	public static int lonIndexFor(BoundingBox bbox, int numLon, double lonDeg) {
+		int j = (int) (((lonDeg - bbox.getWestLonDeg()) / (bbox.getEastLonDeg() - bbox.getWestLonDeg())) * numLon);
+		return Math.min(Math.max(j, 0), numLon - 1);
+	}
+
+	/**
+	 * Inverse of {@link #latIndexFor} / {@link #lonIndexFor}: every point binned into [latIndex][lonIndex] lies inside
+	 * the returned box.
+	 *
+	 * @return the cell at [latIndex][lonIndex] of a numLat x numLon grid over bbox
+	 */
+	public static BoundingBox cellForIndices(BoundingBox bbox, int numLat, int numLon, int latIndex, int lonIndex) {
+		double dLat = (bbox.getNorthLatDeg() - bbox.getSouthLatDeg()) / numLat;
+		double dLon = (bbox.getEastLonDeg() - bbox.getWestLonDeg()) / numLon;
+		double north = bbox.getNorthLatDeg() - latIndex * dLat;
+		double west = bbox.getWestLonDeg() + lonIndex * dLon;
+		return new BoundingBox(north, north - dLat, west + dLon, west);
+	}
+
 	public static int[] determineNumLonAndNumLat(BoundingBox bbox) {
 		return determineNumLonAndNumLat(bbox, MAX_NUM_CELLS, MIN_CELL_SIDE_KM);
 	}

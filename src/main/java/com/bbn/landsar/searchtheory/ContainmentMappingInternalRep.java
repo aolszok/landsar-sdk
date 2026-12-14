@@ -32,7 +32,6 @@ import org.slf4j.LoggerFactory;
 
 import com.bbn.landsar.geospatial.BoundingBox;
 import com.metsci.glimpse.util.geo.LatLonGeo;
-import com.metsci.glimpse.util.geo.util.DistanceAzimuth;
 
 
 /**
@@ -134,15 +133,9 @@ public class ContainmentMappingInternalRep implements ContainmentMap {
 			LatLonGeo pt = pts.get(i);
 			double lat = pt.getLatDeg();
 			double lon = pt.getLonDeg();
-			// determine the indices for each point
-			int latIndx = (int)(((bbox.getNorthLatDeg() - lat) / (bbox.getNorthLatDeg() - bbox.getSouthLatDeg())) * numLat);
-			int lonIndx = (int)(((lon - bbox.getWestLonDeg()) / (bbox.getEastLonDeg() - bbox.getWestLonDeg())) * numLon);
-
-			// ensure we obey bounds of the area
-			latIndx = Math.max(latIndx, 0);
-			latIndx = Math.min(latIndx, numLat - 1);
-			lonIndx = Math.max(lonIndx, 0);
-			lonIndx = Math.min(lonIndx, numLon - 1);
+			// determine the indices for each point (clamped to the area; same geometry as calculateCellForIndices)
+			int latIndx = ContainmentMap.latIndexFor(bbox, numLat, lat);
+			int lonIndx = ContainmentMap.lonIndexFor(bbox, numLon, lon);
 			
 			// add probability of being at each point to the probability for that cell
 			cellProbs[latIndx][lonIndx] += ptProbs.get(i);
@@ -221,15 +214,12 @@ public class ContainmentMappingInternalRep implements ContainmentMap {
 
 	@Override
 	public double getEWCellExtentKm() {
-		double ewExtentDeg = bbox.getEastLonDeg() - bbox.getWestLonDeg();
-		double midLatDeg = (bbox.getNorthLatDeg() + bbox.getSouthLatDeg()) / 2;
-		return Math.cos(Math.toRadians(midLatDeg)) * ewExtentDeg * DEG_2_KM / numLon;
+		return ContainmentMap.ewCellExtentKm(bbox, numLon);
 	}
 	
 	@Override
 	public double getNSCellExtentKm() {
-		double nsExtentDeg = bbox.getNorthLatDeg() - bbox.getSouthLatDeg();
-		return nsExtentDeg * DEG_2_KM / numLat;
+		return ContainmentMap.nsCellExtentKm(bbox, numLat);
 	}
 
 	/**
@@ -340,21 +330,9 @@ public class ContainmentMappingInternalRep implements ContainmentMap {
 
 	@Override
 	public BoundingBox calculateCellForIndices(int latIndex, int lonIndex) {
-	   	
-    	// selected the cell at [latIndex][lonIndex], calculate its lat and lon. 
-    	// cellProbs[0][0] corresponds to the northwest corner of the bounding box
-    	BoundingBox entireBox = bbox;
-    	    	
-    	final double ewCellExtentM = getEWCellExtentKm() * 1000.0;
-    	final double nsCellExtentM = getNSCellExtentKm() * 1000.0;
-    	LatLonGeo nwCorner = LatLonGeo.fromDeg(entireBox.getNorthLatDeg(), entireBox.getWestLonDeg());
-    	double distanceEast = lonIndex * ewCellExtentM;
-    	// actually in the south direction, so multiply by -1
-    	double distanceNorth = -1 * latIndex * nsCellExtentM;
-    	LatLonGeo cellNWcorner = nwCorner.displacedBy(DistanceAzimuth.fromEastNorth(distanceEast, distanceNorth));
-    	LatLonGeo cellSEcorner = cellNWcorner.displacedBy(DistanceAzimuth.fromEastNorth(ewCellExtentM,  -1 * nsCellExtentM));
-
-    	return new BoundingBox(cellNWcorner.getLatDeg(), cellSEcorner.getLatDeg(), cellSEcorner.getLonDeg(), cellNWcorner.getLonDeg());
+		// equal degree steps, the exact inverse of the binning in the constructor (the previous metric displacement
+		// from the north-west corner drifted from the binning by the cos(latitude) change across the box)
+		return ContainmentMap.cellForIndices(bbox, numLat, numLon, latIndex, lonIndex);
 	}
 
 

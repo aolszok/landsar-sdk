@@ -26,8 +26,6 @@ import com.bbn.landsar.geospatial.BoundingBox;
 import com.bbn.landsar.searchtheory.ContainmentMap;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.metsci.glimpse.util.geo.LatLonGeo;
-import com.metsci.glimpse.util.geo.util.DistanceAzimuth;
 
 
 /**
@@ -119,13 +117,15 @@ public class ProbabilityDistribution implements ContainmentMap {
 	@JsonIgnore
 	@Override
 	public double getEWCellExtentKm() {
-		return this.bbox.calcEwExtent() / 1000.0;
+		// size of ONE cell (previously the whole bounding box, which moved every search computed from cell indices
+		// by a whole box per index - recommended searches landed hundreds of km away and got POD 0)
+		return ContainmentMap.ewCellExtentKm(bbox, numLon);
 	}
 
 	@JsonIgnore
 	@Override
 	public double getNSCellExtentKm() {
-		return this.bbox.calcNsExtent() / 1000.0;
+		return ContainmentMap.nsCellExtentKm(bbox, numLat);
 	}
 
 	@JsonIgnore
@@ -223,21 +223,9 @@ public class ProbabilityDistribution implements ContainmentMap {
 	}
 
 	public BoundingBox calculateCellForIndices(int latIndex, int lonIndex) {
-   	
-    	// selected the cell at [latIndex][lonIndex], calculate its lat and lon. 
-    	// cellProbs[0][0] corresponds to the northwest corner of the bounding box
-    	BoundingBox entireBox = bbox;
-    	    	
-    	final double ewCellExtentM = getEWCellExtentKm() * 1000.0;
-    	final double nsCellExtentM = getNSCellExtentKm() * 1000.0;
-    	LatLonGeo nwCorner = LatLonGeo.fromDeg(entireBox.getNorthLatDeg(), entireBox.getWestLonDeg());
-    	double distanceEast = lonIndex * ewCellExtentM;
-    	// actually in the south direction, so multiply by -1
-    	double distanceNorth = -1 * latIndex * nsCellExtentM;
-    	LatLonGeo cellNWcorner = nwCorner.displacedBy(DistanceAzimuth.fromEastNorth(distanceEast, distanceNorth));
-    	LatLonGeo cellSEcorner = cellNWcorner.displacedBy(DistanceAzimuth.fromEastNorth(ewCellExtentM,  -1 * nsCellExtentM));
-
-    	return new BoundingBox(cellNWcorner.getLatDeg(), cellSEcorner.getLatDeg(), cellSEcorner.getLonDeg(), cellNWcorner.getLonDeg());
+		// cellProbs[0][0] corresponds to the northwest corner of the bounding box; same geometry the server uses to
+		// bin points into cellProbs (ContainmentMappingInternalRep)
+		return ContainmentMap.cellForIndices(bbox, numLat, numLon, latIndex, lonIndex);
 	}
 
 	@Override

@@ -20,10 +20,8 @@ https://github.com/atapas/add-copyright.git
 package com.bbn.landsar.motionmodel;
 
 import java.io.File;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Set;
 import java.util.UUID;
 
@@ -152,50 +150,41 @@ public interface MotionModelPlugin extends StartablePlugin {
 	 * @param time
 	 * @return DistOrMap: either a ProbabilityDistribution (which extends ContainmentMap), or a DistributionByPoints, which allows for more fine grained search evaluation
 	 * 
-	 * This default implementation does linear interpolation across the Probability Distributions.  
+	 * This default implementation does linear interpolation across the Probability Distributions. Times before the
+	 * first distribution use the first one and times after the last use the last one (a search form rounds the time
+	 * to whole minutes, so a search "at the LKP time" can be seconds before the first distribution).
+	 * @throws IllegalStateException if currentResult has no distributions
 	 */
 	public default DistOrMap calcDistributionWithSearches(MotionModelResult currentResult, long time) {
-		Map<Long, ProbabilityDistribution> distributionWithSearches = currentResult.getDistributionWithSearches();		
-		
-		if (distributionWithSearches != null && distributionWithSearches.containsKey(time)) {
+		Map<Long, ProbabilityDistribution> distributionWithSearches = currentResult.getDistributionWithSearches();
+		if (distributionWithSearches == null || distributionWithSearches.isEmpty()) {
+			throw new IllegalStateException("no distributions for lpi " + currentResult.getLpiId() + " - cannot evaluate a search at " + time);
+		}
+		if (distributionWithSearches.containsKey(time)) {
 			return new DistOrMap(distributionWithSearches.get(time));
 		}
-		
-		Long maxTime = distributionWithSearches.keySet().stream().max(Comparator.comparingLong(x->x)).get();
-		if (maxTime < time) {
-			// requested time is after latest distribution we have, so use that last distribution
-			return new DistOrMap(distributionWithSearches.get(maxTime));
-		}
-		
-		
-		// TODO use a more efficient data structure so this interpolation is faster
-		long bestBeforeDelta = Long.MAX_VALUE;
-		long bestAfterDelta = Long.MAX_VALUE;
+
 		long closestBeforeTime = Long.MIN_VALUE;
 		long closestAfterTime = Long.MAX_VALUE;
-		
-		for (Entry<Long, ProbabilityDistribution> entry : currentResult.getDistributionWithSearches().entrySet()) {
-			long distTime = entry.getKey();
-			if (distTime > time) {
-				// delta will be a positive #
-				long afterDelta = distTime - time;
-				if (afterDelta < bestAfterDelta) {
-					bestAfterDelta = afterDelta;
-					closestAfterTime = distTime;
-				}
-			} else { // distTime < time
-				// delta will be a positive #
-				long beforeDelta = time - distTime;
-				if (beforeDelta < bestBeforeDelta) {
-					bestBeforeDelta = beforeDelta;
-					closestBeforeTime = distTime;
-				}
+		for (Long distTime : distributionWithSearches.keySet()) {
+			if (distTime < time) {
+				closestBeforeTime = Math.max(closestBeforeTime, distTime);
+			} else {
+				closestAfterTime = Math.min(closestAfterTime, distTime);
 			}
-		}	
+		}
+		if (closestAfterTime == Long.MAX_VALUE) {
+			// requested time is after latest distribution we have, so use that last distribution
+			return new DistOrMap(distributionWithSearches.get(closestBeforeTime));
+		}
+		if (closestBeforeTime == Long.MIN_VALUE) {
+			// requested time is before the first distribution, so use that first distribution
+			return new DistOrMap(distributionWithSearches.get(closestAfterTime));
+		}
+
 		// we'll compute linear interpolation between these two distributions
-		ProbabilityDistribution before = currentResult.getDistributionWithSearches().get(closestBeforeTime);
-		ProbabilityDistribution after = currentResult.getDistributionWithSearches().get(closestAfterTime);
-		
+		ProbabilityDistribution before = distributionWithSearches.get(closestBeforeTime);
+		ProbabilityDistribution after = distributionWithSearches.get(closestAfterTime);
 		
 		// Math Justification:
 		// consider a < b < c (earlierTime < time < laterTime)
@@ -204,9 +193,8 @@ public interface MotionModelPlugin extends StartablePlugin {
 		// consider example where indicies we have are 2 and 5 and someone requests values for time=4. (a=2, b=4, c=5). 
 		// 			weightC=(b-a)/(c-a) = 2/3 makes sense; weightA = (c-b)/(c-a) = 1/3, makes sense
 		
-				
 		// calculate weightAfter (weightC)
-		double weightAfter = ((double) bestBeforeDelta/((double) closestAfterTime - closestBeforeTime));
+		double weightAfter = ((double) (time - closestBeforeTime) / ((double) closestAfterTime - closestBeforeTime));
 		
 		// weightBefore + weightAfter = 1; want to keep total probability the same
 		double weightBefore = 1.0 - weightAfter;

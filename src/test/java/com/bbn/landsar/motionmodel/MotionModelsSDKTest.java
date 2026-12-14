@@ -109,4 +109,35 @@ public class MotionModelsSDKTest {
     	assertEquals(0.55, (averageDist[5][4]), 0.00001);
     	assertTrue(testBoundingBox.equals(distOrMap.map.getBoundingBox()));
     }
+
+    // Times outside the range of distributions use the nearest one (a search at the LKP time rounded down to a whole
+    // minute is seconds before the first distribution - this used to throw a NullPointerException)
+    @Test
+    public void testTimeOutsideDistributionsUsesNearest() {
+    	MotionModelPlugin testPlugin = new MotionModelTestPlugin();
+    	final BoundingBox box = new BoundingBox(53.98, 53.96, -106.39, -106.42);
+    	UUID lpiId = UUID.randomUUID();
+    	int[] dims = ContainmentMap.determineNumLonAndNumLat(box);
+    	long t1 = 1796811275000L;
+    	long t2 = t1 + 3600_000L;
+    	double[][] p1 = new double[dims[0]][dims[1]];
+    	double[][] p2 = new double[dims[0]][dims[1]];
+    	p1[0][0] = 1.0;
+    	p2[dims[0] - 1][dims[1] - 1] = 1.0;
+    	Map<Long, ProbabilityDistribution> dists = new HashMap<>();
+    	dists.put(t1, new ProbabilityDistribution(lpiId, t1, p1, box));
+    	dists.put(t2, new ProbabilityDistribution(lpiId, t2, p2, box));
+    	MotionModelResult result = new MotionModelResult();
+    	result.setLpiId(lpiId);
+    	result.setGeneratingModelName("testModel");
+    	result.setInitialDistribution(dists);
+    	result.copyInitialDistToDistWithSearches();
+
+    	assertEquals("35 s before the first", 1.0, testPlugin.calcDistributionWithSearches(result, t1 - 35_000L).map.getCellProbs()[0][0], 1e-12);
+    	assertEquals("11 h before the first", 1.0, testPlugin.calcDistributionWithSearches(result, t1 - 11 * 3600_000L).map.getCellProbs()[0][0], 1e-12);
+    	assertEquals("after the last", 1.0, testPlugin.calcDistributionWithSearches(result, t2 + 60_000L).map.getCellProbs()[dims[0] - 1][dims[1] - 1], 1e-12);
+    	double[][] mid = testPlugin.calcDistributionWithSearches(result, t1 + 900_000L).map.getCellProbs();
+    	assertEquals("15 min after the first", 0.75, mid[0][0], 1e-12);
+    	assertEquals(0.25, mid[dims[0] - 1][dims[1] - 1], 1e-12);
+    }
 }
